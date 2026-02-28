@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bardufoss–Senja | Ski Touring Risk Dashboard</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet">
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+
+<style>
+  :root {
+    --bg:      #0a0e14;
+    --surface: #111822;
+    --border:  #1e2c3a;
+    --accent:  #00c8ff;
+    --warn1:   #2ecc71;
+    --warn2:   #a8d840;
+    --warn3:   #f1c40f;
+    --warn4:   #e67e22;
+    --warn5:   #e74c3c;
+    --warn6:   #8e44ad;
+    --text:    #cdd6e0;
+    --muted:   #5a7080;
+    --font-d:  'Syne', sans-serif;
+    --font-m:  'Space Mono', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--font-m); min-height: 100vh; overflow-x: hidden; }
+
+  /* ── HEADER ── */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 24px; border-bottom: 1px solid var(--border);
+    background: var(--surface); position: sticky; top: 0; z-index: 1000;
+  }
+  .logo { font-family: var(--font-d); font-weight: 800; font-size: 1.2rem; color: #fff; letter-spacing: -.5px; }
+  .logo span { color: var(--accent); }
+  .logo-sub { font-size: .6rem; color: var(--muted); margin-top: 2px; }
+  #clock { font-size: .72rem; color: var(--accent); text-align: right; }
+  #refresh-btn {
+    background: none; border: 1px solid var(--border); color: var(--muted);
+    font-family: var(--font-m); font-size: .62rem; padding: 4px 10px;
+    cursor: pointer; border-radius: 2px; margin-top: 5px; display: block;
+    margin-left: auto; transition: all .2s;
+  }
+  #refresh-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* ── PROXY CONFIG NOTICE ── */
+  #proxy-notice {
+    background: rgba(0,200,255,.06); border-bottom: 1px solid rgba(0,200,255,.15);
+    padding: 8px 24px; font-size: .65rem; color: var(--muted);
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  #proxy-notice b { color: var(--accent); }
+  #proxy-url-input {
+    background: var(--bg); border: 1px solid var(--border); color: var(--text);
+    font-family: var(--font-m); font-size: .65rem; padding: 3px 8px;
+    border-radius: 2px; width: 320px; outline: none;
+  }
+  #proxy-url-input:focus { border-color: var(--accent); }
+  #proxy-set-btn {
+    background: none; border: 1px solid var(--accent); color: var(--accent);
+    font-family: var(--font-m); font-size: .62rem; padding: 3px 8px;
+    border-radius: 2px; cursor: pointer;
+  }
+
+  /* ── DANGER BANNER ── */
+  #danger-banner {
+    display: flex; align-items: center; gap: 14px; padding: 12px 24px;
+    border-bottom: 1px solid var(--border); transition: all .5s; flex-wrap: wrap;
+  }
+  .danger-label { font-family: var(--font-d); font-size: .62rem; font-weight: 600; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+  .danger-chip {
+    display: flex; align-items: center; gap: 7px; padding: 4px 12px;
+    border-radius: 2px; font-size: .7rem; border: 1px solid transparent; background: var(--surface);
+  }
+  .danger-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+
+  /* ── MAIN GRID ── */
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    grid-template-rows: auto auto;
+    gap: 1px; background: var(--border);
+  }
+
+  /* MAP */
+  #map-wrap { grid-row: 1 / 3; position: relative; background: var(--surface); }
+  #map { width: 100%; height: 520px; }
+  .map-label {
+    position: absolute; bottom: 10px; left: 10px;
+    background: rgba(10,14,20,.85); border: 1px solid var(--border);
+    padding: 3px 8px; font-size: .58rem; color: var(--muted); z-index: 900;
+  }
+
+  /* SIDE */
+  .side-panel { background: var(--surface); display: flex; flex-direction: column; overflow: hidden; }
+
+  /* WEATHER */
+  #weather-panel { padding: 16px; border-bottom: 1px solid var(--border); }
+  .section-title {
+    font-family: var(--font-d); font-size: .65rem; font-weight: 600;
+    letter-spacing: 3px; text-transform: uppercase; color: var(--muted); margin-bottom: 10px;
+  }
+  .weather-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .wx-card { background: var(--bg); border: 1px solid var(--border); padding: 9px; border-radius: 2px; }
+  .wx-label { font-size: .56rem; color: var(--muted); margin-bottom: 3px; letter-spacing: 1px; text-transform: uppercase; }
+  .wx-value { font-family: var(--font-d); font-size: 1.05rem; font-weight: 600; color: #fff; }
+  .wx-unit  { font-size: .6rem; color: var(--muted); margin-left: 2px; }
+  .wx-full  { grid-column: 1 / -1; }
+
+  /* AVALANCHE */
+  #avy-panel { padding: 16px; flex: 1; overflow-y: auto; }
+  .avy-card { border: 1px solid var(--border); border-radius: 2px; margin-bottom: 9px; overflow: hidden; }
+  .avy-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px; cursor: pointer; background: var(--bg); user-select: none;
+  }
+  .avy-name { font-family: var(--font-d); font-size: .78rem; font-weight: 600; color: #fff; }
+  .avy-badge { font-size: .62rem; font-weight: 700; padding: 2px 8px; border-radius: 2px; font-family: var(--font-d); }
+  .avy-body { padding: 11px; font-size: .68rem; line-height: 1.7; display: none; border-top: 1px solid var(--border); }
+  .avy-body.open { display: block; }
+  .avy-tag {
+    display: inline-block; background: rgba(0,200,255,.08); border: 1px solid rgba(0,200,255,.2);
+    color: var(--accent); font-size: .6rem; padding: 2px 7px; border-radius: 2px; margin: 2px 2px 2px 0;
+  }
+
+  /* BOTTOM STRIP */
+  #bottom-strip {
+    grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr);
+    gap: 1px; background: var(--border); border-top: 1px solid var(--border);
+  }
+  .strip-card { background: var(--surface); padding: 14px 18px; }
+
+  /* FORECAST */
+  .forecast-days { display: flex; gap: 5px; margin-top: 4px; }
+  .fc-day {
+    flex: 1; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 2px; padding: 7px 4px; text-align: center; font-size: .58rem;
+  }
+  .fc-day .dl { color: var(--muted); margin-bottom: 3px; }
+  .fc-day .di { font-size: .95rem; margin-bottom: 2px; }
+  .fc-day .dt { font-family: var(--font-d); font-size: .82rem; font-weight: 600; color: #fff; }
+  .fc-day .ds { color: var(--accent); font-size: .58rem; margin-top: 2px; }
+
+  /* ROADS */
+  .road-item {
+    padding: 6px 8px; border: 1px solid var(--border); border-radius: 2px;
+    background: var(--bg); margin-bottom: 5px;
+  }
+  .road-id { font-family: var(--font-d); font-size: .72rem; font-weight: 700; color: #fff; }
+  .road-desc { font-size: .6rem; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+  .road-status-badge {
+    display: inline-block; font-size: .56rem; padding: 1px 6px; border-radius: 2px;
+    margin-top: 3px; font-family: var(--font-d); font-weight: 700;
+  }
+
+  /* HAZARDS */
+  .hazard-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 7px; }
+  .haz-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; margin-top: 3px; }
+  .haz-label { font-size: .65rem; color: #fff; line-height: 1.3; }
+  .haz-note  { font-size: .58rem; color: var(--muted); margin-top: 1px; }
+
+  /* LINKS */
+  .link-row { display: flex; flex-direction: column; gap: 5px; }
+  .src-link { font-size: .62rem; color: var(--muted); text-decoration: none; transition: color .15s; }
+  .src-link:hover { color: var(--accent); }
+
+  /* UTILS */
+  .spinner {
+    display: inline-block; width: 11px; height: 11px;
+    border: 2px solid var(--border); border-top-color: var(--accent);
+    border-radius: 50%; animation: spin .6s linear infinite; margin-right: 5px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-txt { font-size: .68rem; color: var(--muted); display: flex; align-items: center; }
+  .error-txt   { font-size: .68rem; color: var(--warn5); line-height: 1.5; }
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* STATUS PILL */
+  .pill-ok   { background: rgba(46,204,113,.15); color: var(--warn1); border: 1px solid rgba(46,204,113,.3); }
+  .pill-warn { background: rgba(230,126,34,.12); color: var(--warn4); border: 1px solid rgba(230,126,34,.3); }
+  .pill-crit { background: rgba(231,76,60,.12);  color: var(--warn5); border: 1px solid rgba(231,76,60,.3); }
+
+  @media (max-width: 900px) {
+    .grid { grid-template-columns: 1fr; }
+    #map-wrap { grid-row: auto; }
+    #map { height: 280px; }
+    #bottom-strip { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 500px) { #bottom-strip { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div>
+    <div class="logo">BARDUFOSS<span>–</span>SENJA</div>
+    <div class="logo-sub">Ski Touring Risk Dashboard · Troms, Norway</div>
+  </div>
+  <div>
+    <div id="clock"></div>
+    <button id="refresh-btn" onclick="loadAll()">⟳ Refresh all data</button>
+  </div>
+</header>
+
+<!-- PROXY CONFIG -->
+<div id="proxy-notice">
+  <b>⚡ Cloudflare Proxy URL:</b>
+  <input id="proxy-url-input" type="text" placeholder="https://ski-touring-proxy.YOUR-SUBDOMAIN.workers.dev" 
+         value="" oninput="saveProxy()" />
+  <button id="proxy-set-btn" onclick="applyProxy()">Apply &amp; Refresh</button>
+  <span id="proxy-status" style="color:var(--muted)">— Enter your Worker URL then click Apply</span>
+</div>
+
+<!-- DANGER BANNER -->
+<div id="danger-banner">
+  <div class="danger-label">Avalanche Danger</div>
+  <div id="danger-chips" style="display:flex;gap:8px;flex-wrap:wrap">
+    <div class="loading-txt"><span class="spinner"></span> Loading Varsom…</div>
+  </div>
+</div>
+
+<!-- MAIN GRID -->
+<div class="grid">
+
+  <!-- MAP -->
+  <div id="map-wrap">
+    <div id="map"></div>
+    <div class="map-label">© Kartverket · NVE slope terrain · OpenStreetMap</div>
+  </div>
+
+  <!-- SIDE PANEL -->
+  <div class="side-panel">
+    <div id="weather-panel">
+      <div class="section-title">⛅ Current Weather — Bardufoss</div>
+      <div id="wx-content" class="loading-txt"><span class="spinner"></span> Open-Meteo…</div>
+    </div>
+    <div id="avy-panel">
+      <div class="section-title">❄ Avalanche Bulletins</div>
+      <div id="avy-content" class="loading-txt"><span class="spinner"></span> Varsom / NVE…</div>
+    </div>
+  </div>
+
+  <!-- BOTTOM STRIP -->
+  <div id="bottom-strip">
+
+    <div class="strip-card">
+      <div class="section-title">📅 3-Day Forecast</div>
+      <div id="forecast-content" class="loading-txt"><span class="spinner"></span></div>
+    </div>
+
+    <div class="strip-card">
+      <div class="section-title">🚗 Mountain Roads</div>
+      <div id="roads-content"></div>
+    </div>
+
+    <div class="strip-card">
+      <div class="section-title">⚠ Active Hazards</div>
+      <div id="hazards-content" class="loading-txt"><span class="spinner"></span></div>
+    </div>
+
+    <div class="strip-card">
+      <div class="section-title">🔗 Official Sources</div>
+      <div class="link-row">
+        <a class="src-link" href="https://www.varsom.no/en/avalanche-bulletins/" target="_blank">↗ Varsom — all bulletins</a>
+        <a class="src-link" href="https://www.varsom.no/en/snow/forecast/warning/Indre-Troms/" target="_blank">↗ Indre Troms bulletin</a>
+        <a class="src-link" href="https://www.varsom.no/en/snow/forecast/warning/S%C3%B8r-Troms/" target="_blank">↗ Sør-Troms bulletin</a>
+        <a class="src-link" href="https://www.vegvesen.no/en/traffic-information/traffic-information/" target="_blank">↗ Vegvesen road info</a>
+        <a class="src-link" href="https://www.yr.no/en/forecast/daily-table/2-779652" target="_blank">↗ Yr.no — Bardufoss</a>
+        <a class="src-link" href="https://www.yr.no/en/forecast/daily-table/2-607437" target="_blank">↗ Yr.no — Senja</a>
+        <a class="src-link" href="https://skiguide.app" target="_blank">↗ SkiGuide.app — ATES routes</a>
+        <a class="src-link" href="https://www.regobs.no" target="_blank">↗ Regobs — field observations</a>
+        <a class="src-link" href="https://xgeo.no" target="_blank">↗ Xgeo — terrain &amp; snow expert tool</a>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ════════════════════════════════════════════════
+// PROXY CONFIG
+// ════════════════════════════════════════════════
+const STORAGE_KEY = 'ski_proxy_url';
+
+function getProxy() {
+  return localStorage.getItem(STORAGE_KEY) || '';
+}
+function saveProxy() {
+  const v = document.getElementById('proxy-url-input').value.trim().replace(/\/$/, '');
+  if (v) localStorage.setItem(STORAGE_KEY, v);
+}
+function applyProxy() {
+  saveProxy();
+  const proxy = getProxy();
+  const statusEl = document.getElementById('proxy-status');
+  if (!proxy) {
+    statusEl.textContent = '⚠ No URL set — using direct fetch (may fail due to CORS)';
+    statusEl.style.color = 'var(--warn4)';
+  } else {
+    statusEl.textContent = `✓ Proxy active: ${proxy}`;
+    statusEl.style.color = 'var(--warn1)';
+  }
+  loadAll();
+}
+
+// On load, restore saved proxy
+window.addEventListener('DOMContentLoaded', () => {
+  const saved = getProxy();
+  if (saved) {
+    document.getElementById('proxy-url-input').value = saved;
+    applyProxy();
+  } else {
+    document.getElementById('proxy-status').textContent = '— Enter your Worker URL above, then click Apply';
+  }
+});
+
+// Build API URLs — via proxy if set, else direct
+function apiUrl(type, path) {
+  const proxy = getProxy();
+  const direct = {
+    varsom:    'https://api01.nve.no/hydrology/forecast/avalanche/v6.3.0/',
+    openmeteo: 'https://api.open-meteo.com/v1/',
+    vegvesen:  'https://www.vegvesen.no/api/',
+    yr:        'https://api.met.no/weatherapi/',
+  };
+  if (proxy) return `${proxy}/${type}/${path}`;
+  return direct[type] + path;
+}
+
+// ════════════════════════════════════════════════
+// CONSTANTS
+// ════════════════════════════════════════════════
+const TODAY = new Date().toISOString().slice(0,10);
+
+const REGIONS = [
+  { id: 3009, name: 'Indre Troms', slug: 'Indre-Troms', desc: 'Covers Bardufoss, Målselv, Øvre Dividal' },
+  { id: 3010, name: 'Sør-Troms',   slug: 'Sør-Troms',   desc: 'Covers Senja, outer coastal terrain' },
+];
+
+const D_COLOR = { 1:'#2ecc71', 2:'#a8d840', 3:'#f1c40f', 4:'#e67e22', 5:'#e74c3c' };
+const D_LABEL = { 1:'Low', 2:'Limited', 3:'Considerable', 4:'High', 5:'Very High' };
+const D_DESC  = {
+  1:'Natural triggering unlikely. Isolated caution on steep, shaded slopes.',
+  2:'Human triggering possible on steep slopes. Travel with care.',
+  3:'Human triggering likely. Natural avalanches possible. Serious hazard.',
+  4:'Very likely human- and natural triggering. Touring strongly discouraged.',
+  5:'EXTREME. Avoid all avalanche terrain. Life-threatening conditions.'
+};
+
+// ════════════════════════════════════════════════
+// CLOCK
+// ════════════════════════════════════════════════
+function updateClock() {
+  document.getElementById('clock').textContent =
+    new Date().toLocaleString('en-GB', { timeZone:'Europe/Oslo', hour:'2-digit', minute:'2-digit', second:'2-digit', day:'2-digit', month:'short', year:'numeric' }) + ' Oslo';
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ════════════════════════════════════════════════
+// MAP
+// ════════════════════════════════════════════════
+let map;
+(function initMap() {
+  map = L.map('map', { center:[69.15, 18.2], zoom:9 });
+
+  // Kartverket topo
+  L.tileLayer('https://cache.kartverket.no/v1/wmts/1.0.0/topo/default/webmercator/{z}/{y}/{x}.png', {
+    attribution:'&copy; <a href="https://kartverket.no">Kartverket</a>', maxZoom:19
+  }).addTo(map);
+
+  // NVE slope-angle avalanche terrain overlay (public WMS)
+  try {
+    L.tileLayer.wms('https://gis3.nve.no/map/services/SkredKart2/MapServer/WMSServer', {
+      layers:'0', format:'image/png', transparent:true, opacity:.3,
+      attribution:'&copy; NVE'
+    }).addTo(map);
+  } catch(e){}
+
+  const blueIcon = () => L.divIcon({
+    html:`<div style="width:11px;height:11px;background:#00c8ff;border-radius:50%;border:2px solid rgba(255,255,255,.8);box-shadow:0 0 8px rgba(0,200,255,.7)"></div>`,
+    className:'', iconAnchor:[6,6]
+  });
+  const redIcon = () => L.divIcon({
+    html:`<div style="width:11px;height:11px;background:#e74c3c;border-radius:50%;border:2px solid rgba(255,255,255,.8);box-shadow:0 0 8px rgba(231,76,60,.7)"></div>`,
+    className:'', iconAnchor:[6,6]
+  });
+
+  const tourZones = [
+    { lat:69.050, lng:18.55, name:'Bardufoss Trailhead',    note:'Starting point. Check E6/Rv87 conditions before departure.' },
+    { lat:69.150, lng:18.10, name:'Senja — Segla',          note:'Iconic peak (639m). ATES Class 3. Serious exposure, strong wind loading.' },
+    { lat:69.200, lng:17.95, name:'Senja — Hesten',         note:'Challenging couloirs. Avalanche prone N & E aspects. Check Sør-Troms bulletin.' },
+    { lat:69.085, lng:18.35, name:'Målselv Upper Valley',   note:'Good ski touring valley. Access via Rv87. Watch for road ice.' },
+    { lat:69.175, lng:18.45, name:'Øvre Dividal plateau',   note:'Remote wilderness. Long approaches (10–15km). Self-rescue required.' },
+    { lat:69.290, lng:17.80, name:'Senja — Bergsbotn',      note:'Maritime snowpack. Higher wet avalanche risk during warm spells.' },
+    { lat:68.980, lng:18.70, name:'Altevatnet approach',    note:'Excellent high-alpine terrain. Very remote. Full winter kit mandatory.' },
+    { lat:69.060, lng:18.00, name:'Senja N coast peaks',    note:'Short steep lines, dramatic coastal exposure. Check wind & visibility.' },
+  ];
+
+  tourZones.forEach(z => {
+    L.marker([z.lat, z.lng], { icon: blueIcon() }).addTo(map)
+      .bindPopup(`<b style="color:#00c8ff;font-family:Syne,sans-serif">${z.name}</b><br><span style="font-size:.72rem">${z.note}</span>`);
+  });
+
+  // Region outlines
+  L.rectangle([[68.8,18.0],[69.55,19.6]], {
+    color:'#f1c40f', weight:1.5, fill:true, fillOpacity:.03, dashArray:'5 4'
+  }).addTo(map).bindPopup('<b style="color:#f1c40f">Indre Troms</b> avalanche warning region');
+
+  L.rectangle([[69.0,17.3],[69.45,18.1]], {
+    color:'#00c8ff', weight:1.5, fill:true, fillOpacity:.03, dashArray:'5 4'
+  }).addTo(map).bindPopup('<b style="color:#00c8ff">Senja / Sør-Troms</b> avalanche warning region');
+})();
+
+// ════════════════════════════════════════════════
+// VARSOM AVALANCHE
+// ════════════════════════════════════════════════
+async function loadAvalanche() {
+  document.getElementById('danger-chips').innerHTML = '<div class="loading-txt"><span class="spinner"></span> Varsom…</div>';
+  document.getElementById('avy-content').innerHTML  = '<div class="loading-txt"><span class="spinner"></span> Loading NVE API…</div>';
+
+  const results = [];
+  for (const region of REGIONS) {
+    try {
+      const url = apiUrl('varsom', `api/AvalancheWarningByRegion/Simple/${region.id}/${TODAY}/${TODAY}`);
+      const res = await fetch(url, { headers:{ Accept:'application/json' }, signal: AbortSignal.timeout(10000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+      const data = await res.json();
+      results.push({ region, w: data?.[0] || null });
+    } catch(e) {
+      results.push({ region, w: null, err: e.message });
+    }
+  }
+
+  // Danger chips
+  const chipsEl = document.getElementById('danger-chips');
+  chipsEl.innerHTML = results.map(r => {
+    const lvl = r.w?.DangerLevel;
+    const color = lvl ? D_COLOR[lvl] : '#444';
+    const label = lvl ? `${lvl} — ${D_LABEL[lvl]}` : (r.err ? 'API error' : 'No bulletin');
+    return `<div class="danger-chip" style="border-color:${color}">
+      <div class="danger-dot" style="background:${color}"></div>
+      <span style="color:#ddd;font-size:.68rem">${r.region.name}</span>
+      <span style="color:${color};font-weight:700;font-size:.7rem">${label}</span>
+    </div>`;
+  }).join('');
+
+  // Banner accent
+  const maxLvl = Math.max(...results.map(r => r.w?.DangerLevel || 1));
+  const bannerEl = document.getElementById('danger-banner');
+  bannerEl.style.borderLeft = `4px solid ${D_COLOR[maxLvl] || '#1e2c3a'}`;
+  bannerEl.style.background = `${D_COLOR[maxLvl] || '#111822'}0A`;
+
+  // Detail cards
+  const avyEl = document.getElementById('avy-content');
+  avyEl.innerHTML = '';
+  results.forEach(r => {
+    const w = r.w;
+    const lvl = w?.DangerLevel;
+    const color = lvl ? D_COLOR[lvl] : '#888';
+    const probs = [1,2,3].map(i => w?.[`AvalancheProblem${i}`]?.AvalancheProblemTypeName).filter(Boolean);
+
+    const card = document.createElement('div');
+    card.className = 'avy-card';
+    card.innerHTML = `
+      <div class="avy-header" onclick="this.nextElementSibling.classList.toggle('open')">
+        <div>
+          <div class="avy-name">${r.region.name}</div>
+          <div style="font-size:.58rem;color:var(--muted);margin-top:1px">${r.region.desc}</div>
+        </div>
+        ${lvl
+          ? `<span class="avy-badge" style="background:${color};color:${lvl>=4?'#fff':'#111'}">${lvl} — ${D_LABEL[lvl]}</span>`
+          : `<span class="avy-badge" style="background:#1e2c3a;color:#5a7080">No data</span>`}
+      </div>
+      <div class="avy-body open">
+        ${lvl ? `<div style="color:${color};margin-bottom:7px;font-size:.7rem;font-family:var(--font-d)">${D_DESC[lvl]}</div>` : ''}
+        ${w?.MainText ? `<div style="color:var(--text);margin-bottom:7px;line-height:1.6">${w.MainText}</div>` : ''}
+        ${w?.SnowSurface ? `<div style="color:var(--muted);font-size:.62rem;margin-bottom:5px">Surface: ${w.SnowSurface}</div>` : ''}
+        ${probs.length ? `<div>${probs.map(p=>`<span class="avy-tag">${p}</span>`).join('')}</div>` : ''}
+        ${r.err ? `<div class="error-txt" style="margin-top:7px">
+          ⚠ API error: ${r.err}<br>
+          ${!getProxy() ? '<span style="color:var(--warn3)">→ No proxy configured. Set your Cloudflare Worker URL above.</span>' : '<span style="color:var(--warn3)">→ Check your Worker is deployed and URL is correct.</span>'}
+        </div>` : ''}
+        <div style="margin-top:8px;font-size:.6rem;display:flex;gap:10px">
+          <a class="src-link" href="https://www.varsom.no/en/snow/forecast/warning/${r.region.slug}/" target="_blank">↗ Full bulletin</a>
+          <a class="src-link" href="https://www.regobs.no" target="_blank">↗ Field obs</a>
+        </div>
+      </div>`;
+    avyEl.appendChild(card);
+  });
+}
+
+// ════════════════════════════════════════════════
+// OPEN-METEO WEATHER (no CORS issues — CDN-friendly)
+// ════════════════════════════════════════════════
+async function loadWeather() {
+  document.getElementById('wx-content').innerHTML      = '<div class="loading-txt"><span class="spinner"></span> Open-Meteo…</div>';
+  document.getElementById('forecast-content').innerHTML = '<div class="loading-txt"><span class="spinner"></span></div>';
+
+  try {
+    // Open-Meteo is fully CORS-open, no proxy needed
+    const url = 'https://api.open-meteo.com/v1/forecast?latitude=69.06&longitude=18.54' +
+      '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,' +
+      'wind_speed_10m,wind_gusts_10m,wind_direction_10m,snowfall,snow_depth,precipitation' +
+      '&daily=weather_code,temperature_2m_max,temperature_2m_min,snowfall_sum,precipitation_sum,wind_speed_10m_max' +
+      '&wind_speed_unit=ms&forecast_days=4&timezone=Europe%2FOslo';
+
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const d = await res.json();
+    const c = d.current;
+
+    const tColor = c.temperature_2m < -15 ? '#93c5fd'
+                 : c.temperature_2m < -5  ? '#a5f3fc'
+                 : c.temperature_2m < 0   ? '#67e8f9'
+                 : c.temperature_2m < 5   ? '#86efac'
+                 : '#fca5a5';
+    const wDir = compassDir(c.wind_direction_10m);
+
+    document.getElementById('wx-content').innerHTML = `
+      <div class="weather-grid">
+        <div class="wx-card">
+          <div class="wx-label">Temperature</div>
+          <div class="wx-value" style="color:${tColor}">${c.temperature_2m?.toFixed(1)}<span class="wx-unit">°C</span></div>
+        </div>
+        <div class="wx-card">
+          <div class="wx-label">Feels like</div>
+          <div class="wx-value">${c.apparent_temperature?.toFixed(1)}<span class="wx-unit">°C</span></div>
+        </div>
+        <div class="wx-card">
+          <div class="wx-label">Wind</div>
+          <div class="wx-value">${c.wind_speed_10m?.toFixed(1)}<span class="wx-unit">m/s ${wDir}</span></div>
+        </div>
+        <div class="wx-card">
+          <div class="wx-label">Gusts</div>
+          <div class="wx-value" style="color:${c.wind_gusts_10m>18?'#e67e22':c.wind_gusts_10m>12?'#f1c40f':'inherit'}">${c.wind_gusts_10m?.toFixed(1)}<span class="wx-unit">m/s</span></div>
+        </div>
+        <div class="wx-card">
+          <div class="wx-label">Snow depth</div>
+          <div class="wx-value" style="color:#7dd3fc">${c.snow_depth!=null?(c.snow_depth*100).toFixed(0):'—'}<span class="wx-unit">cm</span></div>
+        </div>
+        <div class="wx-card">
+          <div class="wx-label">Humidity</div>
+          <div class="wx-value">${c.relative_humidity_2m?.toFixed(0)}<span class="wx-unit">%</span></div>
+        </div>
+        <div class="wx-card wx-full">
+          <div class="wx-label">Conditions</div>
+          <div style="font-family:var(--font-d);font-size:.88rem;color:#fff;margin-top:2px">${wmoCode(c.weather_code)}</div>
+        </div>
+      </div>
+      <div style="margin-top:7px;font-size:.58rem;color:var(--muted)">Open-Meteo · 69.06°N 18.54°E · ${new Date(c.time+'Z').toLocaleTimeString('en-GB',{timeZone:'Europe/Oslo'})}</div>`;
+
+    // 3-day forecast
+    const days = d.daily;
+    document.getElementById('forecast-content').innerHTML = '<div class="forecast-days">' +
+      days.time.slice(1,4).map((dt, i) => {
+        const j = i + 1;
+        return `<div class="fc-day">
+          <div class="dl">${new Date(dt).toLocaleDateString('en-GB',{weekday:'short'})}</div>
+          <div class="di">${wmoIcon(days.weather_code[j])}</div>
+          <div class="dt">${days.temperature_2m_max[j]?.toFixed(0)}° / ${days.temperature_2m_min[j]?.toFixed(0)}°</div>
+          <div class="ds">❄ ${days.snowfall_sum[j]?.toFixed(0)}cm</div>
+        </div>`;
+      }).join('') + '</div>';
+
+    buildHazards(c, d.daily);
+
+  } catch(e) {
+    document.getElementById('wx-content').innerHTML = `<div class="error-txt">⚠ Weather load failed: ${e.message}<br><a href="https://www.yr.no/en/forecast/daily-table/2-779652" target="_blank" class="src-link" style="margin-top:6px;display:block">↗ Yr.no Bardufoss</a></div>`;
+    document.getElementById('forecast-content').innerHTML = `<a href="https://www.yr.no" target="_blank" class="src-link">↗ Yr.no forecast</a>`;
+    buildHazards(null, null);
+  }
+}
+
+// ════════════════════════════════════════════════
+// ROADS — static key roads + live link
+// ════════════════════════════════════════════════
+function loadRoads() {
+  const roads = [
+    { id:'E6',   name:'Nordkjosbotn → Bardufoss',  status:'ok',   note:'Main artery. Ploughed. Check conditions in storm.' },
+    { id:'E8',   name:'Bardufoss → Tromsø',        status:'ok',   note:'Mountain pass sections. Ice risk.' },
+    { id:'Rv87', name:'Bardufoss → Setermoen',     status:'warn', note:'Mountain access road. Often icy. Studded tyres required.' },
+    { id:'Fv83', name:'Senja — main road',         status:'ok',   note:'Senja tunnel (Fv86) open. Check ferry schedule.' },
+    { id:'Fv86', name:'Senja — Bergsbotn spur',    status:'warn', note:'Narrow mountain road. Check snow/ice before departure.' },
+  ];
+
+  const statusColor = { ok:'var(--warn1)', warn:'var(--warn4)', crit:'var(--warn5)' };
+  const statusLabel = { ok:'Open', warn:'Use caution', crit:'Closed / check' };
+
+  document.getElementById('roads-content').innerHTML =
+    roads.map(r => `<div class="road-item">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span class="road-id">${r.id}</span>
+        <span class="road-status-badge ${r.status==='ok'?'pill-ok':r.status==='warn'?'pill-warn':'pill-crit'}">${statusLabel[r.status]}</span>
+      </div>
+      <div class="road-desc">${r.name}<br>${r.note}</div>
+    </div>`).join('') +
+    `<div style="margin-top:7px;font-size:.6rem;color:var(--muted)">Live closures: <a class="src-link" href="https://www.vegvesen.no/en/traffic-information/traffic-information/" target="_blank">↗ Vegvesen</a></div>`;
+}
+
+// ════════════════════════════════════════════════
+// HAZARDS
+// ════════════════════════════════════════════════
+function buildHazards(c, daily) {
+  const hz = [
+    {
+      label: 'Wind-loading (slope aspect)',
+      status: c ? (c.wind_speed_10m>12?'crit':c.wind_speed_10m>7?'warn':'ok') : 'ok',
+      note: c ? `${c.wind_speed_10m?.toFixed(1)} m/s from ${compassDir(c.wind_direction_10m)} — lee slopes loading` : 'No data'
+    },
+    {
+      label: 'Storm / polar low',
+      status: c ? (c.wind_gusts_10m>20?'crit':c.wind_gusts_10m>14?'warn':'ok') : 'ok',
+      note: c ? `Gusts ${c.wind_gusts_10m?.toFixed(0)} m/s` : 'No data'
+    },
+    {
+      label: 'Snowfall intensity',
+      status: c ? (c.snowfall>2?'crit':c.snowfall>0.3?'warn':'ok') : 'ok',
+      note: c ? `${c.snowfall?.toFixed(1)} cm/h current` : 'No data'
+    },
+    {
+      label: 'Freeze-thaw (melt crust)',
+      status: c ? (Math.abs(c.temperature_2m)<2?'warn':'ok') : 'ok',
+      note: c ? `Temp ${c.temperature_2m?.toFixed(1)}°C — ${Math.abs(c.temperature_2m)<2?'crossing 0°C, watch for crust':'stable'}` : 'No data'
+    },
+    {
+      label: 'Visibility / whiteout',
+      status: c ? ([71,73,75,77,85,86,95,96,99].includes(c.weather_code)?'warn':'ok') : 'ok',
+      note: wmoCode(c?.weather_code ?? 0)
+    },
+    {
+      label: 'Daylight window',
+      status: 'info',
+      note: getDaylightNote()
+    },
+    {
+      label: 'Avalanche terrain access',
+      status: 'info',
+      note: 'Always carry beacon, probe, shovel. ATES map: skiguide.app'
+    },
+  ];
+
+  const colorMap = { ok:'var(--warn1)', warn:'var(--warn4)', crit:'var(--warn5)', info:'var(--accent)' };
+  document.getElementById('hazards-content').innerHTML =
+    hz.map(h => `<div class="hazard-row">
+      <div class="haz-dot" style="background:${colorMap[h.status]}"></div>
+      <div>
+        <div class="haz-label">${h.label}</div>
+        <div class="haz-note">${h.note}</div>
+      </div>
+    </div>`).join('');
+}
+
+function getDaylightNote() {
+  const m = new Date().getMonth()+1, d = new Date().getDate();
+  if (m===1||(m===2&&d<15)) return 'Polar night ending — plan for ~2–4h light';
+  if (m===2) return 'Daylight returning, ~5–8h. Plan early starts.';
+  if (m===3) return 'Increasing light ~10–14h. Good touring window.';
+  if (m===4) return 'Long days ~16–20h. Spring conditions developing.';
+  if (m>=5&&m<=7) return 'Midnight sun! 24h daylight. Watch wet snow afternoon.';
+  if (m>=9&&m<=10) return 'Days shortening. Polar night approaching.';
+  if (m>=11) return 'Polar night / very short days. Check weather carefully.';
+  return 'Check sunrise/sunset at yr.no for your tour date.';
+}
+
+// ════════════════════════════════════════════════
+// HELPERS
+// ════════════════════════════════════════════════
+function compassDir(deg) {
+  if (deg==null) return '';
+  return ['N','NE','E','SE','S','SW','W','NW'][Math.round(deg/45)%8];
+}
+function wmoCode(c) {
+  const m = {0:'Clear sky',1:'Mainly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Icy fog',51:'Light drizzle',53:'Drizzle',55:'Heavy drizzle',61:'Light rain',63:'Rain',65:'Heavy rain',71:'Light snow',73:'Snow',75:'Heavy snow',77:'Snow grains',80:'Rain showers',81:'Showers',82:'Heavy showers',85:'Snow showers',86:'Heavy snow showers',95:'Thunderstorm',96:'Thunderstorm+hail',99:'Heavy thunderstorm'};
+  return m[c] || `Code ${c}`;
+}
+function wmoIcon(c) {
+  if (c===0) return '☀️'; if (c<=2) return '🌤'; if (c===3) return '☁️';
+  if (c<=48) return '🌫'; if (c<=67) return '🌧'; if (c<=77) return '❄️';
+  if (c<=86) return '🌨'; return '⛈';
+}
+
+// ════════════════════════════════════════════════
+// LOAD ALL
+// ════════════════════════════════════════════════
+function loadAll() {
+  loadAvalanche();
+  loadWeather();
+  loadRoads();
+}
+
+loadAll();
+setInterval(loadAll, 30 * 60 * 1000); // Auto-refresh every 30 min
+</script>
+</body>
+</html>
